@@ -1,0 +1,4 @@
+.env
+var/
+backups/
+nagiosgraph/var/

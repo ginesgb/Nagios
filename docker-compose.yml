@@ -1,0 +1,73 @@
+services:
+  nagios:
+    image: jasonrivers/nagios:latest # En producción, fija aquí una etiqueta verificada o un digest.
+    container_name: nagios
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      # Accesible desde otras máquinas a través de las interfaces del host.
+      - "0.0.0.0:18080:80"
+      # Recepción de SNMP Traps pasivos
+      - "162:162/udp"
+    environment:
+      NAGIOS_TIMEZONE: ${NAGIOS_TIMEZONE:-Europe/Madrid}
+      NAGIOSADMIN_USER: ${NAGIOSADMIN_USER:-nagiosadmin}
+      NAGIOSADMIN_PASS: ${NAGIOSADMIN_PASS:?Define NAGIOSADMIN_PASS en .env}
+      NAGIOS_FQDN: ${NAGIOS_FQDN:-nagios.local}
+      MAIL_RELAY_HOST: ${MAIL_RELAY_HOST:-}
+      MAIL_INET_PROTOCOLS: ${MAIL_INET_PROTOCOLS:-ipv4}
+    volumes:
+      - ./etc:/opt/nagios/etc
+      - ./var:/opt/nagios/var
+      - ./custom-plugins:/opt/Custom-Nagios-Plugins:ro
+      - ./nagiosgraph/etc:/opt/nagiosgraph/etc
+      - ./nagiosgraph/var:/opt/nagiosgraph/var
+      - ./mibs:/usr/share/snmp/mibs
+      - ./apache:/etc/apache2/sites-enabled
+    networks:
+      - nagios-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0 >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    labels:
+      com.nagios.role: monitoring-server
+
+  nagios-backup:
+    image: offen/docker-volume-backup:v2
+    container_name: nagios-backup
+    restart: unless-stopped
+    environment:
+      BACKUP_CRON_EXPRESSION: "0 3 * * *" # Ejecución diaria a las 03:00 AM
+      BACKUP_FILENAME: "nagios-backup-%Y-%m-%dT%H-%M-%S.tar.gz"
+      BACKUP_RETENTION_DAYS: "14" # Mantiene copias de los últimos 14 días
+    volumes:
+      # Directorios a respaldar en modo solo lectura
+      - ./etc:/backup/etc:ro
+      - ./var:/backup/var:ro
+      - ./nagiosgraph:/backup/nagiosgraph:ro
+      - ./apache:/backup/apache:ro
+      - ./mibs:/backup/mibs:ro
+      # Destino local de los backups
+      - ./backups:/archive
+    networks:
+      - nagios-net
+
+networks:
+  nagios-net:
+    driver: bridge
